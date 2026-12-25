@@ -1,0 +1,53 @@
+name: Test app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "TestApp/**"
+      - ".github/workflows/test-app.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-app
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build, sign and zip
+        run: TestApp/build.sh
+
+      - name: Start the app and take screenshots
+        run: |
+          mkdir -p TestApp/build/check
+          "TestApp/build/Translator Test.app/Contents/MacOS/TranslatorTest" \
+            --build-check "$PWD/TestApp/build/check" > TestApp/build/check/log.txt 2>&1 &
+          pid=$!
+          for _ in $(seq 60); do
+            kill -0 $pid 2>/dev/null || break
+            sleep 1
+          done
+          kill $pid 2>/dev/null && echo "Timed out" || true
+          cat TestApp/build/check/log.txt
+          grep -q '^DONE$' TestApp/build/check/log.txt
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: check
+          path: TestApp/build/check
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: TestApp/build/Translator-Test.zip
+          archive: false
+          retention-days: 14
