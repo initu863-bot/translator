@@ -47,7 +47,6 @@ final class Clipboard {
         markSeen()
     }
 
-    /// Whatever was copied while the window was open came from the window.
     func markSeen() {
         lastSeen = pasteboard.changeCount
     }

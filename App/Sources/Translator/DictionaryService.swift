@@ -2,22 +2,29 @@ import CoreServices
 import Foundation
 import TranslatorCore
 
-enum Lookup: Equatable {
-    case none
-    case entry(DictionaryEntry)
-    case notFound(String)
-    /// The dictionary isn't downloaded.
-    case notInstalled(String)
-    /// macOS no longer lets the app read it.
-    case unreadable(String)
+/// What one dictionary has for the looked-up words.
+struct Lookup: Equatable, Identifiable {
+    enum Result: Equatable {
+        case entry(DictionaryEntry)
+        case notFound
+        /// The dictionary isn't downloaded.
+        case notInstalled
+        /// macOS no longer lets the app read it.
+        case unreadable
+    }
+
+    let book: Book
+    let term: String
+    let result: Result
+    var id: Book { book }
 }
 
 @MainActor
 protocol DictionaryLooking {
-    func lookUp(_ term: String, source: Language) -> Lookup
+    func lookUp(_ term: String, in book: Book, source: Language) -> Lookup.Result
 }
 
-/// Reads the installed Indonesian–English dictionary, and only that one, through undocumented
+/// Reads the four installed dictionaries, and only those, through undocumented
 /// DictionaryServices calls. Each is found at run time, so a macOS update that removes one
 /// leads to the Look Up popup instead of a crash.
 @MainActor
@@ -30,7 +37,7 @@ final class DictionaryService: DictionaryLooking {
     private struct Functions {
         let copyAvailable: CopyAll
         let getActive: CopyAll
-        let getName: GetString
+        let getIdentifier: GetString
         let copyRecords: CopyRecords
         let copyData: CopyData
     }
@@ -47,50 +54,60 @@ final class DictionaryService: DictionaryLooking {
         }
         if let copyAvailable = load("DCSCopyAvailableDictionaries", CopyAll.self),
             let getActive = load("DCSGetActiveDictionaries", CopyAll.self),
-            let getName = load("DCSDictionaryGetName", GetString.self),
+            let getIdentifier = load("DCSDictionaryGetIdentifier", GetString.self),
             let copyRecords = load("DCSCopyRecordsForSearchString", CopyRecords.self),
             let copyData = load("DCSRecordCopyData", CopyData.self) {
             functions = Functions(
-                copyAvailable: copyAvailable, getActive: getActive, getName: getName,
+                copyAvailable: copyAvailable, getActive: getActive, getIdentifier: getIdentifier,
                 copyRecords: copyRecords, copyData: copyData)
         } else {
             functions = nil
         }
     }
 
-    func lookUp(_ term: String, source: Language) -> Lookup {
-        guard let functions else { return .unreadable(term) }
+    func lookUp(_ term: String, in book: Book, source: Language) -> Lookup.Result {
+        guard let functions else { return .unreadable }
+        // The first list also names dictionaries that aren't downloaded, so prefer active ones.
         let available = Self.items(functions.copyAvailable()?.takeRetainedValue())
-        guard !available.isEmpty else { return .unreadable(term) }
-        guard let book = available.first(where: isIndonesianEnglish) else { return .notInstalled(term) }
+        let active = Self.items(functions.getActive()?.takeUnretainedValue())
+        guard !available.isEmpty else { return .unreadable }
+        let activeMatch = find(book, in: active)
+        guard let dictionary = activeMatch ?? find(book, in: available) else { return .notInstalled }
 
-        var markup = records(for: term, in: book, functions)
+        var markup = records(for: term, in: dictionary, functions)
         if markup.isEmpty, term != term.lowercased() {
-            markup = records(for: term.lowercased(), in: book, functions)
+            markup = records(for: term.lowercased(), in: dictionary, functions)
         }
-        if markup.isEmpty {
-            // The list also names dictionaries that aren't downloaded, so check it is switched on.
-            let active = Self.items(functions.getActive()?.takeUnretainedValue())
-            return active.contains(where: isIndonesianEnglish) ? .notFound(term) : .notInstalled(term)
-        }
+        if markup.isEmpty { return activeMatch == nil ? .notInstalled : .notFound }
 
-        let entries = markup.compactMap(DictionaryEntry.init(markup:))
-        guard !entries.isEmpty else { return .unreadable(term) }
-        // Some words exist in both languages, such as "air". Keep to the chosen direction.
-        let matching = entries.filter { $0.source == nil || $0.source == source }
-        guard !matching.isEmpty else { return .notFound(term) }
-        return .entry(
-            DictionaryEntry(source: source, sections: matching.flatMap(\.sections)).leading(with: term))
+        var entries = markup.compactMap(DictionaryEntry.init(markup:))
+        if entries.isEmpty {
+            // A layout the app doesn't know. The plain text is still worth showing.
+            let text = records(for: term, in: dictionary, functions, asText: true)
+            guard !text.isEmpty else { return .unreadable }
+            entries = [DictionaryEntry(source: nil, sections: [.init(headword: "", other: text)])]
+        }
+        if book == .indonesian {
+            // Some words exist in both languages, such as "air". Keep to the chosen direction.
+            entries.removeAll { $0.source != nil && $0.source != source }
+        }
+        guard !entries.isEmpty else { return .notFound }
+        return .entry(DictionaryEntry(source: source, sections: entries.flatMap(\.sections)).leading(with: term))
     }
 
-    private func isIndonesianEnglish(_ dictionary: AnyObject) -> Bool {
-        let name = functions?.getName(dictionary)?.takeUnretainedValue() as? String
-        return name?.localizedCaseInsensitiveContains("indones") ?? false
+    private func find(_ book: Book, in dictionaries: [AnyObject]) -> AnyObject? {
+        let identifiers = dictionaries.map { functions?.getIdentifier($0)?.takeUnretainedValue() as? String }
+        for wanted in book.identifiers {
+            if let index = identifiers.firstIndex(of: wanted) { return dictionaries[index] }
+        }
+        return nil
     }
 
-    private func records(for term: String, in book: AnyObject, _ functions: Functions) -> [String] {
+    private func records(
+        for term: String, in book: AnyObject, _ functions: Functions, asText: Bool = false
+    ) -> [String] {
         Self.items(functions.copyRecords(book, term as CFString, 0, 0)?.takeRetainedValue()).compactMap {
-            let data = functions.copyData($0, 0)?.takeRetainedValue()
+            let data = functions.copyData($0, asText ? 3 : 0)?.takeRetainedValue()
             guard let text = data as? String, !text.isEmpty else { return nil }
             return text
         }

@@ -13,6 +13,9 @@ struct RootView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.edge, lineWidth: 1))
+            // Empty space moves the window.
+            .gesture(WindowDragGesture())
+            .allowsWindowActivationEvents(true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
             .frame(maxHeight: .infinity, alignment: .top)
             .translationTask(model.downloadRequest) { session in

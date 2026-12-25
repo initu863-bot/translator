@@ -26,17 +26,48 @@ final class BuildCheck {
 
     /// Invented entries, so no dictionary text is in the repository.
     private final class SampleDictionary: DictionaryLooking {
-        var forced: Lookup?
+        var forced: Lookup.Result?
 
-        func lookUp(_ term: String, source: Language) -> Lookup {
-            if let forced { return forced }
+        func lookUp(_ term: String, in book: Book, source: Language) -> Lookup.Result {
+            if let forced, book == .indonesian || book == .arabic { return forced }
             typealias Entry = DictionaryEntry
             func sense(_ number: String, _ meaning: String?, _ examples: [(String, String)], note: String? = nil) -> Entry.Sense {
                 Entry.Sense(
                     number: number, note: note, meaning: meaning,
                     examples: examples.map { Entry.Example(text: $0.0, translation: $0.1) })
             }
-            guard term == "house" else { return .notFound(term) }
+            guard term == "house" else { return .notFound }
+            func only(_ part: String, _ senses: [Entry.Sense]) -> Lookup.Result {
+                .entry(Entry(source: .english, sections: [
+                    Entry.Section(headword: "house", groups: [Entry.Group(partOfSpeech: part, senses: senses)]),
+                ]))
+            }
+            switch book {
+            case .english:
+                return .entry(Entry(source: .english, sections: [
+                    Entry.Section(headword: "house", groups: [Entry.Group(partOfSpeech: "noun (plural houses)", senses: [
+                        sense("1", "a building where a family or a small group of people live", [("a quiet house near the park", "")]),
+                        sense("•", "the people who live in such a building", [], note: "(the house)"),
+                        sense("2", "a company, especially one that makes books or clothes", [("a small publishing house", "")]),
+                    ])]),
+                    Entry.Section(label: "Phrases", headword: "keep house (also run a house)", groups: [
+                        Entry.Group(senses: [Entry.Sense(meaning: "do the daily work of a home")]),
+                    ]),
+                    Entry.Section(label: "Phrases", headword: "on the house", groups: [
+                        Entry.Group(senses: [Entry.Sense(meaning: "free, paid for by the owner")]),
+                    ]),
+                    Entry.Section(label: "Origin", headword: "", other: ["An old word, with relatives in several northern languages."]),
+                ]))
+            case .thesaurus:
+                return only("noun", [Entry.Sense(
+                    number: "1", meaning: "HOME, dwelling, residence, place; informal pad, digs",
+                    examples: [.init(text: "a quiet house near the park", translation: "")], opposites: "workplace")])
+            case .arabic:
+                return only("noun", [Entry.Sense(
+                    meaning: "بَيْت، مَنْزِل", examples: [.init(text: "a big house", translation: "بَيْتٌ كَبيرٌ")])])
+            case .indonesian:
+                break
+            }
             let noun = Entry.Group(partOfSpeech: "noun", senses: [
                 sense("1", "rumah", [
                     ("we live in a small house by the river", "kami tinggal di rumah kecil di tepi sungai"),
@@ -76,7 +107,7 @@ final class BuildCheck {
             translator: translator, dictionary: dictionary, clipboard: Clipboard(pasteboard: pasteboard),
             history: History(file: historyFile), defaults: defaults)
         item = AppDelegate.makeStatusItem(target: self, action: #selector(pressed))
-        controller = PanelController(model: model) { [weak self] in AppDelegate.frame(of: self?.item) }
+        controller = PanelController(model: model, defaults: defaults) { [weak self] in AppDelegate.frame(of: self?.item) }
 
         await AppDelegate.waitForMenuBar(item)
         pasteboard.clearContents()
@@ -85,6 +116,8 @@ final class BuildCheck {
         await checkTyping()
         await checkClipboard()
         await checkShortcut()
+        await checkMovingAndPinning()
+        await checkSelection()
         await pictures()
 
         log(failures == 0 ? "DONE" : "FAILED: \(failures)")
@@ -99,8 +132,12 @@ final class BuildCheck {
         for face in Typeface.allCases {
             check("font \(face.rawValue)", NSFont(name: face.rawValue, size: 16)?.fontName == face.rawValue)
         }
-        let real = DictionaryService().lookUp("house", source: .english)
-        log("real dictionary on this machine: \(real)")
+        checkRealDictionaries()
+        let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        icon.size = NSSize(width: 256, height: 256)
+        if let data = icon.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data) {
+            try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("00-icon.png"))
+        }
         log("voices: \(["id-ID", "en-US"].map { AVSpeechSynthesisVoice(language: $0)?.name ?? "none" })")
     }
 
@@ -114,10 +151,12 @@ final class BuildCheck {
         check("window is on screen", screen.contains(controller.panel.frame))
         log("icon \(AppDelegate.frame(of: item) ?? .zero), window \(controller.panel.frame), screen \(screen)")
         await screenshot("00-screen")
-        let lost = PanelController(model: model) { NSRect(x: 0, y: -11, width: 22, height: 22) }
+        let pinChanged = model.pinChanged
+        let lost = PanelController(model: model, defaults: UserDefaults(suiteName: "local.translator.lost")!) { NSRect(x: 0, y: -11, width: 22, height: 22) }
         lost.open()
         check("window is on screen before the icon is placed", screen.contains(lost.panel.frame))
         lost.close()
+        model.pinChanged = pinChanged
         controller.open()
         await wait(0.3)
         check("typing goes to the input", controller.panel.firstResponder is InputTextView)
@@ -138,7 +177,7 @@ final class BuildCheck {
         input?.insertText("house", replacementRange: NSRange(location: NSNotFound, length: 0))
         await wait(0.8)
         check("typing translates", model.translation == "rumah" && model.output == .done)
-        check("dictionary entry shows", { if case .entry = model.lookup { true } else { false } }())
+        check("four dictionaries show, in order", model.lookups.map(\.book) == Book.allCases)
         check("not in history while typing", model.historyItems.isEmpty)
         await wait(0.8)
         check("history keeps it", model.historyItems.map(\.text) == ["house"])
@@ -235,6 +274,142 @@ final class BuildCheck {
         check("a plain letter is refused", Shortcut(event: keyEvent(40, "k", [])) == nil)
     }
 
+    /// This machine has the English dictionary and thesaurus. Only counts are logged, never their text.
+    private func checkRealDictionaries() {
+        let service = DictionaryService()
+        for (book, senses) in [(Book.english, [5, 1]), (.thesaurus, [2, 1])] {
+            guard case .entry(let entry) = service.lookUp("merit", in: book, source: .english) else {
+                check("\(book.name) is read", false)
+                continue
+            }
+            let main = entry.sections[0]
+            let all = main.groups.flatMap(\.senses)
+            check("\(book.name) is read", main.headword == "merit" && main.groups.map(\.senses.count) == senses
+                && main.groups.map { $0.partOfSpeech?.prefix(4) } == ["noun", "verb"])
+            check("\(book.name) has every meaning", all.allSatisfy { ($0.meaning?.count ?? 0) > 10 })
+            check("\(book.name) has no phonetics", !"\(entry)".contains("ə") && !"\(entry)".contains("|"))
+            log("\(book.name): sections \(entry.sections.map { "\($0.label ?? "main") \($0.groups.count) \($0.other.map(\.count))" }), examples \(main.exampleCount), leftover \(main.other.count)")
+            if case .entry(let house) = service.lookUp("House", in: book, source: .english) {
+                log("\(book.name), house: \(house.sections.count) sections, \(house.sections[0].senseCount) senses, leftover \(house.sections[0].other.count)")
+            } else {
+                check("\(book.name) finds capitalized words", false)
+            }
+        }
+        for book in [Book.indonesian, .arabic] {
+            log("\(book.name) on this machine: \(service.lookUp("house", in: book, source: .english))")
+        }
+    }
+
+    // MARK: Moving, pinning and the right-click command
+
+    private func checkMovingAndPinning() async {
+        controller.open()
+        await wait(0.4)
+        let panel = controller.panel
+        let home = panel.frame
+
+        // A click on the direction switch still switches, though the same place drags the window.
+        let before = model.source
+        let place = NSPoint(x: panel.frame.width / 2, y: panel.frame.height - 32)
+        NSApp.postEvent(mouse(.leftMouseUp, place), atStart: false)
+        panel.sendEvent(mouse(.leftMouseDown, place))
+        await wait(0.3)
+        check("clicking the switch still works", model.source != before)
+        model.switchDirection()
+
+        log("may move the mouse: \(CGPreflightPostEventAccess())")
+        await drag(from: NSPoint(x: home.midX, y: home.maxY - 32), by: NSPoint(x: -300, y: -200))
+        log("dragged by the top: \(home.origin) to \(panel.frame.origin)")
+        let moved = panel.frame
+        await drag(from: NSPoint(x: moved.midX + 60, y: moved.minY + 22), by: NSPoint(x: -100, y: 0))
+        log("dragged by empty space: \(moved.origin) to \(panel.frame.origin)")
+        check("dragging moves the window", moved.origin != home.origin && panel.frame.origin != moved.origin)
+        check("dragging keeps it open", controller.isOpen)
+
+        controller.close()
+        controller.open()
+        check("unpinned, it opens under the icon", panel.frame.maxY == home.maxY && panel.frame.minX == home.minX)
+
+        model.isPinned = true
+        panel.setFrameOrigin(NSPoint(x: 300, y: 500))
+        let top = panel.frame.maxY
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: nil,
+            userInfo: [NSWorkspace.applicationUserInfoKey: NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first as Any])
+        await wait(0.2)
+        check("pinned, it stays when another app is used", controller.isOpen && panel.level == .floating)
+        await set("house", .english)
+        check("pinned, its top edge stays put", panel.frame.maxY == top)
+        await picture("18-pinned")
+        press(53, "\u{1b}")
+        check("pinned, Esc closes", !controller.isOpen)
+        controller.open()
+        await wait(0.3)
+        check("pinned, it reopens where it was", panel.frame.minX == 300 && panel.frame.maxY == top)
+        panel.setFrameOrigin(NSPoint(x: 300, y: -350))
+        await set("", .english)
+        await set("house", .english)
+        check("a low window stays on the screen", panel.frame.minY >= 0)
+
+        // Copied elsewhere while pinned, so not the app's own copy.
+        model.autoPaste = true
+        panel.resignKey()
+        pasteboard.clearContents()
+        pasteboard.setString("rumah", forType: .string)
+        await reopen()
+        check("text copied elsewhere while pinned is auto pasted", model.text == "rumah")
+        model.autoPaste = false
+        model.isPinned = false
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: nil,
+            userInfo: [NSWorkspace.applicationUserInfoKey: NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first as Any])
+        await wait(0.2)
+        check("unpinned, it closes when another app is used", !controller.isOpen)
+    }
+
+    private func checkSelection() async {
+        let count = pasteboard.changeCount
+        let sent = NSPasteboard(name: NSPasteboard.Name("local.translator.sent"))
+        sent.clearContents()
+        sent.setString(" on the other hand\n", forType: .string)
+        model.autoPaste = true
+        model.autoCopy = true
+        controller.open(with: AppDelegate.selection(from: sent))
+        await wait(1.6)
+        check("selected text is translated", model.text == "on the other hand" && model.output == .done)
+        check("selected text leaves the clipboard alone", pasteboard.changeCount == count)
+        model.autoPaste = false
+        model.autoCopy = false
+        check("right-click command has a receiver",
+              AppDelegate.instancesRespond(to: NSSelectorFromString("translateSelection:userData:error:")))
+        controller.close()
+    }
+
+    private func mouse(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
+        NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: controller.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+
+    /// Real mouse events, sent from another thread as a person's would be.
+    private func drag(from start: NSPoint, by distance: NSPoint) async {
+        let flip = NSScreen.screens[0].frame.height
+        let from = CGPoint(x: start.x, y: flip - start.y)
+        DispatchQueue.global().async {
+            func post(_ type: CGEventType, _ part: CGFloat) {
+                let point = CGPoint(x: from.x + distance.x * part, y: from.y - distance.y * part)
+                CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
+                    .post(tap: .cghidEventTap)
+                usleep(30_000)
+            }
+            post(.mouseMoved, 0)
+            post(.leftMouseDown, 0)
+            for step in 1...10 { post(.leftMouseDragged, CGFloat(step) / 10) }
+            post(.leftMouseUp, 1)
+        }
+        await wait(1)
+    }
+
     // MARK: Pictures
 
     private func pictures() async {
@@ -250,7 +425,7 @@ final class BuildCheck {
         check("speaker starts", model.speaking == .english)
         model.toggleSpeech(.english)
         check("speaker stops", model.speaking == nil)
-        model.screen = .entry
+        model.openEntry(.english)
         await picture("03-full-entry")
         model.screen = .translation
 
@@ -261,13 +436,17 @@ final class BuildCheck {
 
         await set("zzyzx", .english)
         await picture("05-no-entry")
-        dictionary.forced = .unreadable("house")
+        dictionary.forced = .unreadable
         await set("house", .english)
         await picture("06-dictionary-unreadable")
-        dictionary.forced = .notInstalled("house")
+        model.toggleFold(.english)
+        model.toggleFold(.thesaurus)
+        dictionary.forced = .notInstalled
         await set("house", .english, again: true)
         await picture("07-dictionary-missing")
         dictionary.forced = nil
+        model.toggleFold(.english)
+        model.toggleFold(.thesaurus)
 
         let long = Array(repeating: "Saya ingin membeli sesuatu untuk ibu saya, tetapi toko itu sudah tutup.", count: 14)
             .joined(separator: " ")

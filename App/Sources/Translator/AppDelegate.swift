@@ -34,6 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if !hotKey.register(model.shortcut) { model.shortcutUnavailable() }
 
+        // The right-click command, listed in Info.plist.
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
+
         // The first time, show where the app lives.
         if !UserDefaults.standard.bool(forKey: "hasOpened") {
             UserDefaults.standard.set(true, forKey: "hasOpened")
@@ -52,8 +56,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func iconPressed() { controller.toggle() }
 
+    /// "Translate with Translator" in other apps. The text arrives directly, not through the clipboard.
+    @objc func translateSelection(
+        _ pasteboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>
+    ) {
+        guard let text = Self.selection(from: pasteboard) else {
+            error.pointee = "There is no text to translate."
+            return
+        }
+        controller?.open(with: text)
+    }
+
+    static func selection(from pasteboard: NSPasteboard) -> String? {
+        let text = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text?.isEmpty == false ? text : nil
+    }
+
     static func makeStatusItem(target: AnyObject, action: Selector) -> NSStatusItem {
+        // macOS adds new icons on the left, where a notch can hide them. Start on the right instead.
+        let position = "NSStatusItem Preferred Position Translator"
+        if UserDefaults.standard.object(forKey: position) == nil { UserDefaults.standard.set(1, forKey: position) }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.autosaveName = "Translator"
         item.button?.image = Icon.menuBarImage()
         item.button?.toolTip = "Translator"
         item.button?.target = target

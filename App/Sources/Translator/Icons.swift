@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One set of thin line icons, drawn on a 20-point grid.
 enum Icon {
-    case speaker, stop, copy, check, paste, history, settings, back, close, thread
+    case speaker, stop, copy, check, paste, history, settings, back, close, fold, pin, thread
 
     func path() -> Path {
         var path = Path()
@@ -71,6 +71,12 @@ enum Icon {
             circle(7.5, 13, 2)
         case .back:
             line((11.8, 5), (6.8, 10), (11.8, 15))
+        case .fold:
+            line((8, 5.5), (12.5, 10), (8, 14.5))
+        case .pin:
+            line((7.2, 3.5), (12.8, 3.5))
+            line((8.3, 3.5), (8.3, 8.2), (5.8, 11.5), (14.2, 11.5), (11.7, 8.2), (11.7, 3.5))
+            line((10, 11.5), (10, 17))
         case .close:
             line((6, 6), (14, 14))
             line((14, 6), (6, 14))

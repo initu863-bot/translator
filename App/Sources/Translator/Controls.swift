@@ -43,6 +43,27 @@ struct IconButton: View {
     }
 }
 
+/// Filled while the window is pinned.
+struct PinButton: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Button { model.isPinned.toggle() } label: {
+            IconView(icon: .pin)
+                .frame(width: 30, height: 30)
+                .background {
+                    if model.isPinned { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.ink) }
+                }
+        }
+        .buttonStyle(FlatButtonStyle())
+        .foregroundStyle(model.isPinned ? Theme.window : Theme.secondary)
+        .keyboardShortcut("p", modifiers: .command)
+        .accessibilityLabel("Keep on screen")
+        .accessibilityValue(model.isPinned ? "On" : "Off")
+        .help(model.isPinned ? "Unpin (⌘P)" : "Keep on screen (⌘P)")
+    }
+}
+
 struct SpeakerButton: View {
     @ObservedObject var model: AppModel
     let language: Language

@@ -47,6 +47,27 @@ jobs:
           cat App/build/check/log.txt
           grep -q '^DONE$' App/build/check/log.txt
 
+      - name: Send text with the right-click command
+        if: always()
+        run: |
+          app="$PWD/App/build/host/Translator.app"
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+          cat > "$RUNNER_TEMP/send.swift" <<'SWIFT'
+          import AppKit
+          let board = NSPasteboard.withUniqueName()
+          board.setString("a quiet house near the park", forType: .string)
+          print(NSPerformService("Translate with Translator", board) ? "SENT" : "NOT SENT")
+          SWIFT
+          swiftc "$RUNNER_TEMP/send.swift" -o "$RUNNER_TEMP/send"
+          open "$app"
+          sleep 5
+          /System/Library/CoreServices/pbs -dump_pboard | grep -A 16 -B 6 "Translate with Translator" || echo "Not listed yet"
+          "$RUNNER_TEMP/send" & pid=$!
+          sleep 6
+          kill $pid 2>/dev/null || true
+          screencapture -x App/build/check/99-right-click.png
+          pgrep -x Translator && echo "Still running"
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:

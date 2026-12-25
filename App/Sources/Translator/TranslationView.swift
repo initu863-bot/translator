@@ -132,49 +132,27 @@ struct TranslationView: View {
 
     @ViewBuilder
     private var dictionary: some View {
-        switch model.lookup {
-        case .none:
-            EmptyView()
-        case .entry(let entry):
-            if let preview = entry.preview() {
-                CappedScroll(maxHeight: 310) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionView(section: preview.section)
-                        if preview.isShortened {
-                            LinkButton(title: "More") { model.screen = .entry }
-                                .padding(.leading, SectionView.indent)
-                                .accessibilityLabel("More of this dictionary entry")
-                        }
+        if model.lookups.contains(where: { $0.result != .notFound }) {
+            CappedScroll(maxHeight: 400) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(model.lookups) { lookup in
+                        if lookup.book != model.lookups.first?.book { Rule() }
+                        BookView(
+                            model: model, lookup: lookup,
+                            holdsLookUp: lookup.book == model.lookups.first { !$0.isRead }?.book)
                     }
-                    .padding(.horizontal, Theme.margin)
-                    .padding(.top, 16)
-                    .padding(.bottom, 14)
                 }
             }
-        case .notFound(let term):
-            note("The dictionary has no \(model.source.name) entry for “\(term)”.")
-        case .notInstalled(let term):
-            note("The Indonesian–English dictionary isn’t downloaded. Tick it in the Dictionary app’s settings.", term)
-        case .unreadable(let term):
-            note("The Indonesian–English dictionary can’t be read here.", term)
-        }
-    }
-
-    private func note(_ text: String, _ term: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(text)
+        } else if let term = model.lookups.first?.term {
+            Text(model.source == .english
+                ? "The dictionaries have no entry for “\(term)”."
+                : "The dictionary has no Indonesian entry for “\(term)”.")
                 .font(Typeface.sans(15))
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let term {
-                LinkButton(title: "Open Apple’s Look Up") { model.showLookUpPopup(term) }
-                    .background(alignment: .bottomLeading) {
-                        AnchorView(view: model.lookUpAnchor).frame(width: 1, height: 1)
-                    }
-            }
+                .padding(.horizontal, Theme.margin)
+                .padding(.vertical, 14)
         }
-        .padding(.horizontal, Theme.margin)
-        .padding(.vertical, 14)
     }
 
     // MARK: Footer
@@ -187,6 +165,7 @@ struct TranslationView: View {
                 AutoButton(name: "Auto copy", isOn: $model.autoCopy)
                 Spacer()
                 HStack(spacing: 2) {
+                    PinButton(model: model)
                     IconButton(icon: .history, label: "History (⌘Y)") { model.screen = .history }
                         .keyboardShortcut("y", modifiers: .command)
                     IconButton(icon: .settings, label: "Settings (⌘,)") { model.screen = .settings }
@@ -196,6 +175,83 @@ struct TranslationView: View {
             .padding(.leading, 18)
             .padding(.trailing, 18)
             .padding(.vertical, 7)
+        }
+    }
+}
+
+private extension Lookup {
+    var isRead: Bool { if case .entry = result { true } else { false } }
+}
+
+/// One dictionary: its name, which folds it, and a short version of the entry.
+private struct BookView: View {
+    @ObservedObject var model: AppModel
+    let lookup: Lookup
+    /// Apple's popup covers every dictionary, so it is offered once.
+    let holdsLookUp: Bool
+
+    var body: some View {
+        let isFolded = model.foldedBooks.contains(lookup.book)
+        VStack(alignment: .leading, spacing: 0) {
+            Button { model.toggleFold(lookup.book) } label: {
+                HStack(spacing: 8) {
+                    IconView(icon: .fold, size: 14)
+                        .rotationEffect(.degrees(isFolded ? 0 : 90))
+                        .foregroundStyle(Theme.secondary)
+                    Text(lookup.book.name).font(Typeface.sansBold(15)).foregroundStyle(Theme.ink)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Theme.margin)
+                .frame(height: 38)
+            }
+            .buttonStyle(FlatButtonStyle(radius: 0))
+            .accessibilityValue(isFolded ? "Closed" : "Open")
+            .accessibilityAddTraits(.isHeader)
+            .help(isFolded ? "Show \(lookup.book.name)" : "Hide \(lookup.book.name)")
+
+            if !isFolded {
+                content
+                    .padding(.leading, Theme.margin + 22)
+                    .padding(.trailing, Theme.margin)
+                    .padding(.bottom, 14)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch lookup.result {
+        case .entry(let entry):
+            if let preview = entry.preview() {
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionView(section: preview.section)
+                    if preview.isShortened {
+                        LinkButton(title: "More") { model.openEntry(lookup.book) }
+                            .accessibilityLabel("More from \(lookup.book.name)")
+                    }
+                }
+            }
+        case .notInstalled:
+            problem("Not downloaded. Tick it in the Dictionary app’s settings.")
+        case .unreadable:
+            problem("This dictionary can’t be read here.")
+        case .notFound:
+            EmptyView()
+        }
+    }
+
+    private func problem(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(text)
+                .font(Typeface.sans(15))
+                .foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if holdsLookUp {
+                LinkButton(title: "Open Apple’s Look Up") { model.showLookUpPopup(lookup.term) }
+                    .background(alignment: .bottomLeading) {
+                        AnchorView(view: model.lookUpAnchor).frame(width: 1, height: 1)
+                    }
+            }
         }
     }
 }

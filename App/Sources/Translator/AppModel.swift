@@ -23,7 +23,19 @@ final class AppModel: ObservableObject {
     @Published private(set) var output = Output.empty
     /// The translation is taking long enough to say so.
     @Published private(set) var isSlow = false
-    @Published private(set) var lookup = Lookup.none
+    @Published private(set) var lookups: [Lookup] = []
+    /// The dictionary shown behind "More".
+    @Published private(set) var openBook = Book.english
+    @Published private(set) var foldedBooks: Set<Book> {
+        didSet { defaults.set(foldedBooks.map(\.rawValue), forKey: "foldedBooks") }
+    }
+    /// Pinned, the window stays on screen, and reopens where it was left.
+    @Published var isPinned: Bool {
+        didSet {
+            defaults.set(isPinned, forKey: "isPinned")
+            pinChanged()
+        }
+    }
     @Published private(set) var historyItems: [HistoryItem]
     @Published private(set) var speaking: Language?
     @Published private(set) var showsCopied = false
@@ -42,6 +54,7 @@ final class AppModel: ObservableObject {
     var target: Language { source.other }
     /// Registers a shortcut, or turns it off with nil. Returns false when it is taken.
     var registerShortcut: (Shortcut?) -> Bool = { _ in true }
+    var pinChanged: () -> Void = {}
     /// Apple's Look Up popup appears here.
     let lookUpAnchor = NSView()
 
@@ -62,7 +75,8 @@ final class AppModel: ObservableObject {
     /// Auto copy only follows text the person typed or pasted, never auto-pasted text.
     private var isUserText = false
     private(set) var isOpen = false
-    private var clipboardCountAtOpen = 0
+    /// The clipboard when the window got the keyboard. Nil while another window has it.
+    private var clipboardCount: Int?
 
     init(
         translator: Translating, dictionary: DictionaryLooking, clipboard: Clipboard,
@@ -76,6 +90,8 @@ final class AppModel: ObservableObject {
         source = defaults.string(forKey: "source").flatMap(Language.init(rawValue:)) ?? .indonesian
         autoPaste = defaults.bool(forKey: "autoPaste")
         autoCopy = defaults.bool(forKey: "autoCopy")
+        isPinned = defaults.bool(forKey: "isPinned")
+        foldedBooks = Set((defaults.stringArray(forKey: "foldedBooks") ?? []).compactMap(Book.init(rawValue:)))
         shortcut = defaults.data(forKey: "shortcut")
             .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .standard
         historyItems = history.items
@@ -84,12 +100,15 @@ final class AppModel: ObservableObject {
 
     // MARK: Opening and closing
 
-    func opened() {
+    /// `selection` is text sent from another app's right-click menu.
+    func opened(with selection: String? = nil) {
         isOpen = true
         screen = .translation
         notice = nil
-        clipboardCountAtOpen = clipboard.changeCount
-        if autoPaste, let pasted = clipboard.autoPasteText() {
+        if let selection {
+            history.endDraft()
+            replaceText(selection, isUserText: false)
+        } else if autoPaste, let pasted = clipboard.autoPasteText() {
             history.endDraft()
             replaceText(pasted, isUserText: false)
         }
@@ -102,7 +121,17 @@ final class AppModel: ObservableObject {
         isRecordingShortcut = false
         speaker.stop()
         history.endDraft()
-        if clipboard.changeCount != clipboardCountAtOpen { clipboard.markSeen() }
+        lostKeyboard()
+    }
+
+    func gotKeyboard() {
+        clipboardCount = clipboard.changeCount
+    }
+
+    /// Whatever was copied while the window had the keyboard came from the window.
+    func lostKeyboard() {
+        if let clipboardCount, clipboardCount != clipboard.changeCount { clipboard.markSeen() }
+        clipboardCount = nil
     }
 
     // MARK: Text
@@ -181,13 +210,13 @@ final class AppModel: ObservableObject {
         if wanted.isEmpty {
             translation = ""
             output = .empty
-            lookup = .none
+            lookups = []
             return
         }
         if wanted.count > Self.characterLimit {
             translation = ""
             output = .failed(.tooLong)
-            lookup = .none
+            lookups = []
             return
         }
 
@@ -226,16 +255,25 @@ final class AppModel: ObservableObject {
 
     private func updateLookup(_ text: String) {
         guard let term = Query.lookupTerm(in: text) else {
-            lookup = .none
+            lookups = []
             return
         }
-        let result = dictionary.lookUp(term, source: source)
-        // A phrase that has no entry is normal. Say nothing about it.
-        if case .notFound = result, !Query.isSingleWord(term) {
-            lookup = .none
-        } else {
-            lookup = result
+        lookups = Book.books(for: source).map {
+            Lookup(book: $0, term: term, result: dictionary.lookUp(term, in: $0, source: source))
         }
+        // A phrase that has no entry is normal, and so is a word that only some dictionaries have.
+        if !Query.isSingleWord(term) || lookups.contains(where: { $0.result != .notFound }) {
+            lookups.removeAll { $0.result == .notFound }
+        }
+    }
+
+    func toggleFold(_ book: Book) {
+        foldedBooks.formSymmetricDifference([book])
+    }
+
+    func openEntry(_ book: Book) {
+        openBook = book
+        screen = .entry
     }
 
     /// Typing counts as stopped after a second without changes.
