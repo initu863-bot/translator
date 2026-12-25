@@ -66,7 +66,7 @@ private struct ShortcutRecorder: View {
                 .font(model.isRecordingShortcut ? Typeface.sansMedium(15) : .system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 10)
-                .frame(minWidth: 62, minHeight: 28)
+                .frame(minWidth: 84, minHeight: 28)
                 .overlay(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .strokeBorder(model.isRecordingShortcut ? Theme.ink : Theme.edge, lineWidth: 1))

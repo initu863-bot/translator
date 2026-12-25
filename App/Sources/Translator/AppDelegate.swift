@@ -37,7 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The first time, show where the app lives.
         if !UserDefaults.standard.bool(forKey: "hasOpened") {
             UserDefaults.standard.set(true, forKey: "hasOpened")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.controller.open() }
+            Task {
+                await Self.waitForMenuBar(statusItem)
+                controller.open()
+            }
         }
     }
 
@@ -57,6 +60,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.action = action
         item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         return item
+    }
+
+    /// macOS takes a moment to place a new icon. Gives up after three seconds.
+    static func waitForMenuBar(_ item: NSStatusItem) async {
+        for _ in 0..<30 {
+            try? await Task.sleep(for: .seconds(0.1))
+            if let icon = frame(of: item), PanelController.menuBarScreen(for: icon) != nil { return }
+        }
     }
 
     static func frame(of item: NSStatusItem?) -> NSRect? {

@@ -78,7 +78,7 @@ final class BuildCheck {
         item = AppDelegate.makeStatusItem(target: self, action: #selector(pressed))
         controller = PanelController(model: model) { [weak self] in AppDelegate.frame(of: self?.item) }
 
-        await wait(1)
+        await AppDelegate.waitForMenuBar(item)
         pasteboard.clearContents()
         checkParts()
         await checkWindow()
@@ -113,6 +113,13 @@ final class BuildCheck {
         check("window has the keyboard", controller.panel.isKeyWindow)
         check("window is on screen", screen.contains(controller.panel.frame))
         log("icon \(AppDelegate.frame(of: item) ?? .zero), window \(controller.panel.frame), screen \(screen)")
+        await screenshot("00-screen")
+        let lost = PanelController(model: model) { NSRect(x: 0, y: -11, width: 22, height: 22) }
+        lost.open()
+        check("window is on screen before the icon is placed", screen.contains(lost.panel.frame))
+        lost.close()
+        controller.open()
+        await wait(0.3)
         check("typing goes to the input", controller.panel.firstResponder is InputTextView)
         press(53, "\u{1b}")
         await wait(0.2)
@@ -154,7 +161,9 @@ final class BuildCheck {
     }
 
     private func checkClipboard() async {
+        // Closed first, because anything copied while the window is open counts as its own.
         func put(_ text: String, concealed: Bool = false) {
+            controller.close()
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
             if concealed { pasteboard.setString("", forType: .init("org.nspasteboard.ConcealedType")) }
@@ -194,12 +203,16 @@ final class BuildCheck {
         model.autoPaste = false
         model.autoCopy = false
         put("rumah")
+        await reopen()
+        check("auto paste off pastes nothing", model.text == "house")
         model.paste()
         await wait(0.4)
         check("Paste button works", model.text == "rumah")
         input?.selectAll(nil)
         press(7, "x", .command)
         check("⌘X reaches the input", model.text.isEmpty)
+        input?.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        check("Tab types nothing", model.text.isEmpty)
         controller.close()
     }
 
@@ -232,6 +245,11 @@ final class BuildCheck {
 
         await set("house", .english)
         await picture("02-word")
+        await screenshot("02-screen")
+        model.toggleSpeech(.english)
+        check("speaker starts", model.speaking == .english)
+        model.toggleSpeech(.english)
+        check("speaker stops", model.speaking == nil)
         model.screen = .entry
         await picture("03-full-entry")
         model.screen = .translation
@@ -291,6 +309,7 @@ final class BuildCheck {
         model.delete(first)
         check("history deletes one", model.historyItems.count == 3)
         model.screen = .settings
+        model.autoCopy = true
         await picture("16-settings")
         model.isRecordingShortcut = true
         await picture("17-settings-recording")
@@ -322,6 +341,16 @@ final class BuildCheck {
                 .write(to: folder.appendingPathComponent("\(name)-\(suffix).png"))
         }
         controller.panel.appearance = nil
+    }
+
+    /// The real screen, with the menu bar and the window's shadow.
+    private func screenshot(_ name: String) async {
+        let capture = Process()
+        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        capture.arguments = ["-x", folder.appendingPathComponent("\(name).png").path]
+        try? capture.run()
+        await wait(1.5)
+        if capture.isRunning { capture.terminate() }
     }
 
     // MARK: Helpers

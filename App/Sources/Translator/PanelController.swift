@@ -104,15 +104,21 @@ final class PanelController {
 
     private func place() {
         let icon = anchor()
-        let screen = NSScreen.screens.first { screen in icon.map { screen.frame.intersects($0) } ?? false }
-            ?? NSScreen.main ?? NSScreen.screens.first
-        guard let visible = screen?.visibleFrame else { return }
-        // Without a visible icon, such as behind the notch, use the top right corner.
-        let isVisible = icon.map { $0.width > 0 && (screen?.frame.intersects($0) ?? false) } ?? false
-        let middle = isVisible ? icon!.midX : visible.maxX
+        let iconScreen = icon.flatMap(Self.menuBarScreen)
+        guard let visible = (iconScreen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
+        // Without an icon in the menu bar, use the top right corner.
+        let middle = iconScreen == nil ? visible.maxX : icon!.midX
         let left = min(max(middle - Theme.width / 2, visible.minX + 8), visible.maxX - Theme.width - 8)
-        top = min(isVisible ? icon!.minY : visible.maxY, visible.maxY) - 6
+        top = min(iconScreen == nil ? visible.maxY : icon!.minY, visible.maxY) - 6
         panel.setFrame(NSRect(x: left, y: top - height, width: Theme.width, height: height), display: true)
+    }
+
+    /// The screen whose menu bar holds the icon. A new icon sits in a corner until macOS places it.
+    static func menuBarScreen(for icon: NSRect) -> NSScreen? {
+        NSScreen.screens.first { screen in
+            let point = NSPoint(x: icon.midX, y: icon.midY)
+            return icon.width > 0 && screen.frame.contains(point) && point.y > screen.frame.maxY - 60
+        }
     }
 
     /// Follows the content's height, keeping the top edge still.

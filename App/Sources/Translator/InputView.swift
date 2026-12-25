@@ -87,6 +87,16 @@ struct InputView: NSViewRepresentable {
             // Wait while an input method is still composing.
             if !view.hasMarkedText() { onEdit(view.string) }
         }
+
+        /// Tab moves between controls instead of typing a tab.
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            switch selector {
+            case #selector(NSResponder.insertTab(_:)): textView.window?.selectNextKeyView(nil)
+            case #selector(NSResponder.insertBacktab(_:)): textView.window?.selectPreviousKeyView(nil)
+            default: return false
+            }
+            return true
+        }
     }
 }
 

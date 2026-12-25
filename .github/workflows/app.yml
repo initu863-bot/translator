@@ -16,6 +16,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: cd App && swift test --filter TranslatorCoreTests
+
   build:
     # Intel, because GitHub is short of Apple silicon machines. The app is still arm64.
     runs-on: macos-26-intel
@@ -39,10 +46,6 @@ jobs:
           kill $pid 2>/dev/null && echo "Timed out" || true
           cat App/build/check/log.txt
           grep -q '^DONE$' App/build/check/log.txt
-
-      - name: Test the logic
-        if: always()
-        run: cd App && swift test --filter TranslatorCoreTests
 
       - uses: actions/upload-artifact@v7
         if: always()
