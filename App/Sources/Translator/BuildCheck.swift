@@ -449,6 +449,8 @@ final class BuildCheck {
         await set("house", .english, again: true)
         await picture("07-dictionary-missing")
         dictionary.forced = nil
+        await set("house", .english, again: true)
+        await picture("07-indonesian-arabic")
         model.toggleFold(.english)
         model.toggleFold(.thesaurus)
 
