@@ -232,7 +232,7 @@ final class PanelController {
         ) { [weak self] _ in
             let point = NSEvent.mouseLocation
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, !self.panel.frame.contains(point) else { return }
                 // The icon's own click already closes the window. Closing here too would reopen it.
                 if let icon = self.anchor(), icon.insetBy(dx: -2, dy: -6).contains(point) { return }
                 self.closeForOtherApp()

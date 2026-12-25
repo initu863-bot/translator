@@ -313,13 +313,22 @@ final class BuildCheck {
         model.switchDirection()
 
         log("may move the mouse: \(CGPreflightPostEventAccess())")
-        await drag(from: NSPoint(x: home.midX, y: home.maxY - 32), by: NSPoint(x: -300, y: -200))
-        log("dragged by the top: \(home.origin) to \(panel.frame.origin)")
-        let moved = panel.frame
-        await drag(from: NSPoint(x: moved.midX + 60, y: moved.minY + 22), by: NSPoint(x: -100, y: 0))
-        log("dragged by empty space: \(moved.origin) to \(panel.frame.origin)")
-        check("dragging moves the window", moved.origin != home.origin && panel.frame.origin != moved.origin)
-        check("dragging keeps it open", controller.isOpen)
+        var expected = home.origin
+        var steps: [Bool] = []
+        for (byTop, distance) in [
+            (true, NSPoint(x: -300, y: -200)), (false, NSPoint(x: -100, y: 0)), (true, NSPoint(x: 150, y: 60)),
+            (false, NSPoint(x: 0, y: -90)), (true, NSPoint(x: -200, y: 40)),
+        ] {
+            let frame = panel.frame
+            // By the direction switch, or by the empty space in the footer.
+            await drag(from: byTop ? NSPoint(x: frame.midX, y: frame.maxY - 32) : NSPoint(x: frame.midX + 60, y: frame.minY + 22), by: distance)
+            expected.x += distance.x
+            expected.y += distance.y
+            let isClose = hypot(panel.frame.minX - expected.x, panel.frame.minY - expected.y) < 30
+            steps.append(isClose && controller.isOpen)
+            log("dragged by \(byTop ? "top" : "empty space"): \(panel.frame.origin), expected \(expected), open \(controller.isOpen)")
+        }
+        check("dragging moves the window and keeps it open, five times", steps == Array(repeating: true, count: 5))
 
         controller.close()
         controller.open()
@@ -396,7 +405,8 @@ final class BuildCheck {
     private func drag(from start: NSPoint, by distance: NSPoint) async {
         let flip = NSScreen.screens[0].frame.height
         let from = CGPoint(x: start.x, y: flip - start.y)
-        DispatchQueue.global().async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+          DispatchQueue.global().async {
             func post(_ type: CGEventType, _ part: CGFloat) {
                 let point = CGPoint(x: from.x + distance.x * part, y: from.y - distance.y * part)
                 CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
@@ -407,8 +417,15 @@ final class BuildCheck {
             post(.leftMouseDown, 0)
             for step in 1...10 { post(.leftMouseDragged, CGFloat(step) / 10) }
             post(.leftMouseUp, 1)
+            done.resume()
+          }
         }
-        await wait(1)
+        // Wait until the window has stopped.
+        var last = NSRect.zero
+        repeat {
+            last = controller.panel.frame
+            await wait(0.6)
+        } while controller.panel.frame != last
     }
 
     // MARK: Pictures
