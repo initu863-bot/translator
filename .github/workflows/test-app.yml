@@ -16,8 +16,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Shows whether GitHub is giving this repository any machine at all.
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Runner assigned"
+
+  # Apple silicon machines are scarce, so queue for each type and use the first.
   build:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27, macos-15]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -39,15 +51,18 @@ jobs:
           cat TestApp/build/check/log.txt
           grep -q '^DONE$' TestApp/build/check/log.txt
 
+      - name: Name the download after its machine
+        run: mv TestApp/build/Translator-Test.zip "TestApp/build/Translator-Test-${{ matrix.runner }}.zip"
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: check
+          name: check-${{ matrix.runner }}
           path: TestApp/build/check
           retention-days: 7
 
       - uses: actions/upload-artifact@v7
         with:
-          path: TestApp/build/Translator-Test.zip
+          path: TestApp/build/Translator-Test-${{ matrix.runner }}.zip
           archive: false
           retention-days: 14
