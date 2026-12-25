@@ -326,34 +326,31 @@ final class BuildCheck {
         check("unpinned, it opens under the icon", panel.frame.maxY == home.maxY && panel.frame.minX == home.minX)
 
         model.isPinned = true
-        panel.setFrameOrigin(NSPoint(x: 300, y: 500))
+        // High enough that a full entry fits above the Dock.
+        panel.setFrameOrigin(NSPoint(x: 300, y: 780))
         let top = panel.frame.maxY
         NSWorkspace.shared.notificationCenter.post(
             name: NSWorkspace.didActivateApplicationNotification, object: nil,
             userInfo: [NSWorkspace.applicationUserInfoKey: NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first as Any])
         await wait(0.2)
         check("pinned, it stays when another app is used", controller.isOpen && panel.level == .floating)
-        await set("house", .english)
-        check("pinned, its top edge stays put", panel.frame.maxY == top)
+        await set("house", .english, settle: 1.5)
+        check("pinned, its top edge stays put", panel.frame.maxY == top && panel.frame.height > 600)
         await picture("18-pinned")
-        func logPlace(_ step: String) {
-            log("place \(step): \(panel.frame), saved \(controller.savedPlace), active \(NSApp.isActive), hidden \(NSApp.isHidden), usable \(NSScreen.screens[0].visibleFrame)")
-        }
-        logPlace("open")
         press(53, "\u{1b}")
         check("pinned, Esc closes", !controller.isOpen)
-        logPlace("closed")
-        await wait(0.5)
-        logPlace("closed for a moment")
         controller.open()
-        logPlace("reopened")
-        await wait(0.3)
-        logPlace("reopened for a moment")
+        await wait(0.5)
         check("pinned, it reopens where it was", panel.frame.minX == 300 && panel.frame.maxY == top)
-        panel.setFrameOrigin(NSPoint(x: 300, y: -350))
+        // Too low for a full entry: it lifts, and goes back down once there's room.
         await set("", .english)
-        await set("house", .english)
-        check("a low window stays on the screen", panel.frame.minY >= 0)
+        let floor = NSScreen.screens[0].visibleFrame.minY
+        panel.setFrameOrigin(NSPoint(x: 300, y: floor + 50))
+        let low = panel.frame.maxY
+        await set("house", .english, settle: 1.5)
+        check("a low window lifts to fit", panel.frame.minY == floor && panel.frame.height > 600)
+        await set("", .english, settle: 1)
+        check("a lifted window goes back down", panel.frame.maxY == low)
 
         // Copied elsewhere while pinned, so not the app's own copy.
         model.autoPaste = true
@@ -450,7 +447,10 @@ final class BuildCheck {
         await picture("07-dictionary-missing")
         dictionary.forced = nil
         await set("house", .english, again: true)
-        await picture("07-indonesian-arabic")
+        await picture("07-indonesian")
+        model.toggleFold(.indonesian)
+        await picture("07-arabic")
+        model.toggleFold(.indonesian)
         model.toggleFold(.english)
         model.toggleFold(.thesaurus)
 
