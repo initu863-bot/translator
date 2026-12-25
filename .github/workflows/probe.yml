@@ -10,4 +10,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - run: swiftc probe/probe.swift -o /tmp/probe && /tmp/probe
+      - run: |
+          swiftc probe/probe.swift -o /tmp/probe
+          for step in list "new oxford american dictionary" thesaurus indones arab; do
+            echo "== $step"
+            /tmp/probe "$step" > /tmp/out 2>&1 & pid=$!
+            for _ in $(seq 20); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+            if kill -9 $pid 2>/dev/null; then echo "HUNG"; fi
+            cat /tmp/out
+          done
