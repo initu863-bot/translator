@@ -133,11 +133,6 @@ final class BuildCheck {
             check("font \(face.rawValue)", NSFont(name: face.rawValue, size: 16)?.fontName == face.rawValue)
         }
         checkRealDictionaries()
-        let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
-        icon.size = NSSize(width: 256, height: 256)
-        if let data = icon.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data) {
-            try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("00-icon.png"))
-        }
         log("voices: \(["id-ID", "en-US"].map { AVSpeechSynthesisVoice(language: $0)?.name ?? "none" })")
     }
 

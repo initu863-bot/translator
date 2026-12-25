@@ -68,6 +68,30 @@ jobs:
           screencapture -x App/build/check/99-right-click.png
           pgrep -x Translator && echo "Still running"
 
+      - name: Draw the app icon
+        if: always()
+        run: |
+          cat > "$RUNNER_TEMP/icon.swift" <<'SWIFT'
+          import AppKit
+          let icon = CommandLine.arguments[1].hasSuffix(".icns")
+              ? NSImage(contentsOfFile: CommandLine.arguments[1])! : NSWorkspace.shared.icon(forFile: CommandLine.arguments[1])
+          let size = 256
+          let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8,
+              samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+          NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+          icon.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
+          try! bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+          SWIFT
+          swiftc "$RUNNER_TEMP/icon.swift" -o "$RUNNER_TEMP/icon"
+          draw() {
+            "$RUNNER_TEMP/icon" "$2" "App/build/check/$1.png" & pid=$!
+            for _ in $(seq 20); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+            if kill -9 $pid 2>/dev/null; then echo "ICON $1 hung"; else echo "ICON $1 drawn"; fi
+          }
+          draw icon-file App/Resources/AppIcon.icns
+          draw icon-calculator /System/Applications/Calculator.app
+          draw icon-app "$PWD/App/build/host/Translator.app"
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
