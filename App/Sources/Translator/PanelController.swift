@@ -199,6 +199,8 @@ final class PanelController {
         defaults.set([Double(panel.frame.minX), Double(top)], forKey: "pinnedCorner")
     }
 
+    var savedPlace: String { "\(defaults.array(forKey: "pinnedCorner") ?? []) top \(top)" }
+
     /// Nil when that place is no longer on a screen, such as after unplugging a display.
     private var savedCorner: NSPoint? {
         guard let saved = defaults.array(forKey: "pinnedCorner") as? [Double], saved.count == 2 else { return nil }
