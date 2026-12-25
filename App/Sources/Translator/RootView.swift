@@ -18,9 +18,9 @@ struct RootView: View {
             .translationTask(model.downloadRequest) { session in
                 do {
                     try await session.prepareTranslation()
-                    await model.downloadEnded(nil)
+                    model.downloadEnded(nil)
                 } catch {
-                    await model.downloadEnded(error)
+                    model.downloadEnded(error)
                 }
             }
     }

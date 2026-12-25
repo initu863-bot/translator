@@ -48,7 +48,8 @@ struct TranslationView: View {
     private var band: some View {
         VStack(alignment: .leading, spacing: 10) {
             switch model.output {
-            case .empty, .loading where model.translation.isEmpty && !model.isSlow:
+            case .empty,
+                .loading where model.translation.isEmpty && !model.isSlow:
                 Text("\(model.target.name) translation")
                     .font(Typeface.serif(22))
                     .foregroundStyle(Theme.secondary)

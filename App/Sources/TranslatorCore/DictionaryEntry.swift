@@ -8,6 +8,11 @@ public struct DictionaryEntry: Equatable, Sendable {
     public struct Example: Equatable, Sendable {
         public var text: String
         public var translation: String
+
+        public init(text: String, translation: String) {
+            self.text = text
+            self.translation = translation
+        }
     }
 
     public struct Sense: Equatable, Sendable {
@@ -15,20 +20,38 @@ public struct DictionaryEntry: Equatable, Sendable {
         /// Labels and usage notes, such as "informal".
         public var note: String?
         public var meaning: String?
-        public var examples: [Example] = []
+        public var examples: [Example]
+
+        public init(number: String? = nil, note: String? = nil, meaning: String? = nil, examples: [Example] = []) {
+            self.number = number
+            self.note = note
+            self.meaning = meaning
+            self.examples = examples
+        }
     }
 
     public struct Group: Equatable, Sendable {
         public var partOfSpeech: String?
-        public var senses: [Sense] = []
+        public var senses: [Sense]
+
+        public init(partOfSpeech: String? = nil, senses: [Sense] = []) {
+            self.partOfSpeech = partOfSpeech
+            self.senses = senses
+        }
     }
 
     /// The main headword, a derived word or a phrase.
     public struct Section: Equatable, Sendable {
         public var headword: String
-        public var groups: [Group] = []
+        public var groups: [Group]
         /// Text in a layout this parser doesn't know. Shown as it is, so nothing gets lost.
-        public var other: [String] = []
+        public var other: [String]
+
+        public init(headword: String, groups: [Group] = [], other: [String] = []) {
+            self.headword = headword
+            self.groups = groups
+            self.other = other
+        }
 
         public var senseCount: Int { groups.reduce(0) { $0 + $1.senses.count } }
         public var exampleCount: Int { groups.reduce(0) { $0 + $1.senses.reduce(0) { $0 + $1.examples.count } } }

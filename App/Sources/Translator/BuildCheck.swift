@@ -32,12 +32,9 @@ final class BuildCheck {
             if let forced { return forced }
             typealias Entry = DictionaryEntry
             func sense(_ number: String, _ meaning: String?, _ examples: [(String, String)], note: String? = nil) -> Entry.Sense {
-                var sense = Entry.Sense()
-                sense.number = number
-                sense.meaning = meaning
-                sense.note = note
-                sense.examples = examples.map { .init(text: $0.0, translation: $0.1) }
-                return sense
+                Entry.Sense(
+                    number: number, note: note, meaning: meaning,
+                    examples: examples.map { Entry.Example(text: $0.0, translation: $0.1) })
             }
             guard term == "house" else { return .notFound(term) }
             let noun = Entry.Group(partOfSpeech: "noun", senses: [
