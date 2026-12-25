@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "TranslatorTest",
-    platforms: [.macOS("27.0")],
+    platforms: [.macOS("26.0")],
     targets: [
         .executableTarget(name: "TranslatorTest", path: "Sources/TranslatorTest")
     ],
